@@ -49,6 +49,15 @@ button.light{background:#e8f0fe;color:#1a73e8}
 </div>
 
 <div class="card">
+  <h2>Picture</h2>
+  <p>Choose the picture to send with the message. It stays on your device.</p>
+  <input type="file" id="pic" accept="image/*">
+  <img id="preview" alt="Chosen picture" style="display:none;max-width:100%;max-height:260px;margin-top:10px;border-radius:8px">
+  <button data-share="hi">Share picture + Hindi</button><button data-share="en">Share picture + English</button><button class="light" id="copyPic">Copy picture</button>
+  <p class="ok" id="picStatus"></p>
+</div>
+
+<div class="card">
   <h2>Hindi message (7 groups)</h2>
   <textarea id="hi" lang="hi"></textarea>
   <button data-copy="hi">Copy</button><button class="light" data-wa="hi">Open in WhatsApp</button>
@@ -118,6 +127,39 @@ document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
 document.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => {
   window.open('https://wa.me/?text=' + encodeURIComponent($(b.dataset.wa).value), '_blank');
 });
+
+const say = t => { $('picStatus').textContent = t; };
+$('pic').onchange = () => {
+  const f = $('pic').files[0];
+  $('preview').style.display = f ? 'block' : 'none';
+  if (f) $('preview').src = URL.createObjectURL(f);
+  say('');
+};
+document.querySelectorAll('[data-share]').forEach(b => b.onclick = async () => {
+  const f = $('pic').files[0];
+  if (!f) return say('Choose a picture first.');
+  const text = $(b.dataset.share).value;
+  try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
+  if (!navigator.canShare || !navigator.canShare({ files:[f] })) return say('This browser cannot share. Use Copy picture instead.');
+  try {
+    await navigator.share({ files:[f], text });
+    say('Shared. If the message is missing, paste it as the caption (it is already copied).');
+  } catch (e) { if (e.name !== 'AbortError') say('Sharing failed. Use Copy picture instead.'); }
+});
+$('copyPic').onclick = async () => {
+  if (!$('pic').files[0]) return say('Choose a picture first.');
+  try {
+    const img = $('preview');
+    const png = img.decode().then(() => new Promise(done => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      c.toBlob(done, 'image/png');
+    }));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    say('Picture copied. Paste it in the WhatsApp group with Ctrl+V, then copy the message and paste it as the caption.');
+  } catch (e) { say('Could not copy. Attach the picture inside WhatsApp instead.'); }
+};
 
 update();
 </script>
