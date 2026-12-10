@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Half Yearly Report Maker</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@7.8.2/build/index.js"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f4f6fb;margin:0;padding:30px 16px}
+.card{max-width:720px;margin:0 auto 18px;background:#fff;border-radius:12px;padding:24px 28px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+h1{font-size:23px;margin:0 0 6px;color:#1a3c6e}
+h2{font-size:17px;margin:0 0 12px;color:#1a3c6e}
+.step{display:inline-block;background:#1a73e8;color:#fff;border-radius:50%;width:24px;height:24px;text-align:center;line-height:24px;margin-right:8px;font-size:13px}
+p.sub{color:#666;margin:0}
+label{display:block;font-weight:bold;margin:14px 0 6px}
+input[type=text],select,textarea{width:100%;padding:10px;border:1px solid #ccc;border-radius:6px;font-size:15px;box-sizing:border-box;font-family:inherit}
+textarea{min-height:110px;resize:vertical}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+th,td{border:1px solid #e3e3e3;padding:7px 8px;text-align:left}
+th{background:#eef3fb}
+td.c{text-align:center}
+button{padding:15px;font-size:17px;background:#1a73e8;color:#fff;border:0;border-radius:8px;cursor:pointer;width:100%;margin-top:10px}
+button:hover{background:#155ec4}
+button:disabled{background:#c5cbd3;cursor:not-allowed}
+.warn{color:#b00020;font-size:14px}
+.ok{color:#137333;font-weight:bold}
+.note{color:#5f6368;font-size:13px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>Half Yearly Report Maker</h1>
+  <p class="sub">Choose the school-wise Excel export and get the report as an Excel file and a Word file. Your file stays in your browser.</p>
+</div>
+
+<div class="card">
+  <h2><span class="step">1</span>Choose the main Excel sheet</h2>
+  <input type="file" id="file" accept=".xlsx,.xls">
+  <div id="fileMsg"></div>
+</div>
+
+<div id="rest" class="hidden">
+  <div class="card">
+    <h2><span class="step">2</span>Check the details</h2>
+    <label for="state">State</label>
+    <select id="state"></select>
+    <label for="year">Academic year</label>
+    <input type="text" id="year">
+    <label for="start">Period from</label>
+    <input type="text" id="start">
+    <label for="end">Period to</label>
+    <input type="text" id="end">
+    <label for="sessions">Number of sessions</label>
+    <input type="text" id="sessions">
+    <label for="intro">Introduction (edit if needed, leave a blank line between paragraphs)</label>
+    <textarea id="intro" style="min-height:230px"></textarea>
+    <label for="notes">Your own observations (optional, one point per line)</label>
+    <textarea id="notes" placeholder="e.g. Media submissions need more photographs of students doing activities."></textarea>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">3</span>Preview</h2>
+    <div id="preview"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">4</span>Download</h2>
+    <button id="xlsxBtn">Download Excel report</button>
+    <button id="docxBtn">Download Word report</button>
+    <div id="dlMsg"></div>
+  </div>
+</div>
+
+<p style="text-align:center;color:#5f6368;font-size:13px;margin:24px 0 10px">Created by <b>Manviya Rawat</b> · <a href="index.html" style="color:#1a73e8">← All tools</a></p>
+
+<script>
+/* ---------- group rules: every school falls in exactly one group ---------- */
+const GROUPS = [
+  { key:'all100',  title:'KGBVs that watched sessions and submitted worksheets 100%', short:'Both 100%' },
+  { key:'high',    title:'KGBVs with both watching and worksheet submission 75% or more', short:'Both 75% or more' },
+  { key:'medium',  title:'KGBVs with both between 50% and below 75%', short:'Both 50% to below 75%' },
+  { key:'low',     title:'KGBVs with both below 50%', short:'Both below 50%' },
+  { key:'zero',    title:'KGBVs with 0% watching and 0% worksheet submission', short:'Both 0%' },
+  { key:'explore', title:'KGBVs needing exploration: watched below 50%, worksheets 50% or more', short:'Watched below 50%, worksheets 50% or more' },
+  { key:'motivate',title:'KGBVs needing motivation: watched 50% or more, worksheets below 50%', short:'Watched 50% or more, worksheets below 50%' },
+  { key:'mix',     title:'Engaged KGBVs with mix category: one 75% or more, the other 50% to below 75%', short:'Mix category' }
+];
+
+function groupOf(s) {
+  const w = s.w, ws = s.ws;
+  if (w === 100 && ws === 100) return 'all100';
+  if (w === 0 && ws === 0) return 'zero';
+  if (w >= 75 && ws >= 75) return 'high';
+  if (w < 50 && ws < 50) return 'low';
+  if (w < 50) return 'explore';
+  if (ws < 50) return 'motivate';
+  if (w < 75 && ws < 75) return 'medium';
+  return 'mix';
+}
+
+let source = null;   // { rows, headers, schools, definitions }
+const $ = id => document.getElementById(id);
+const clean = v => String(v == null ? '' : v).trim();
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const r0 = v => Math.round(v);
+const r2 = v => Math.round(v * 100) / 100;
+
+/* ---------- reading the export ---------- */
+const NEEDED = ['School','State','District','Block','Eligible sessions','Watched','Worksheet eligible','Worksheet sent'];
+
+function parseWorkbook(buffer) {
+  const wb = XLSX.read(buffer, { type:'array' });
+  const names = ['School-wise', ...wb.SheetNames];
+  let rows = null, headers = null;
+  for (const n of names) {
+    if (!wb.Sheets[n]) continue;
+    const r = XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, defval:'' });
+    const h = (r[0] || []).map(clean);
+    if (NEEDED.every(c => h.includes(c))) { rows = r; headers = h; break; }
+  }
+  if (!rows) throw new Error('This file does not have the expected columns: ' + NEEDED.join(', '));
+
+  const col = name => headers.indexOf(name);
+  const num = (row, name) => Number(row[col(name)]) || 0;
+  const schools = rows.slice(1).filter(row => clean(row[col('School')])).map(row => {
+    const eligible = num(row, 'Eligible sessions'), wsEligible = num(row, 'Worksheet eligible');
+    const watched = num(row, 'Watched'), sent = num(row, 'Worksheet sent');
+    return {
+      school: clean(row[col('School')]), state: clean(row[col('State')]),
+      district: clean(row[col('District')]), block: clean(row[col('Block')]),
+      status: col('Registration status') < 0 ? '' : clean(row[col('Registration status')]),
+      range: num(row, 'Sessions in range'),
+      eligible, wsEligible, watched, sent,
+      w: eligible ? watched * 100 / eligible : 0,
+      ws: wsEligible ? sent * 100 / wsEligible : 0,
+      row
+    };
+  });
+
+  const definitions = wb.Sheets['Definitions']
+    ? XLSX.utils.sheet_to_json(wb.Sheets['Definitions'], { header:1, defval:'' }) : [];
+  return { rows, headers, schools, definitions };
+}
+
+function definition(name) {
+  const hit = source.definitions.find(r => clean(r[0]) === name);
+  return hit ? hit[1] : '';
+}
+
+function toDate(v) {
+  if (typeof v === 'number') return new Date(1899, 11, 30 + Math.floor(v));
+  const m = clean(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? new Date(+m[1], m[2] - 1, +m[3]) : null;
+}
+const niceDate = d => d ? d.toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '';
+
+/* ---------- calculations ---------- */
+function analyse() {
+  const state = $('state').value;
+  const all = source.schools.filter(s => s.state === state);
+  // schools with no eligible session cannot have a rate, so they are listed separately
+  const schools = all.filter(s => s.eligible > 0 && s.wsEligible > 0);
+  const unregistered = all.filter(s => !(s.eligible > 0 && s.wsEligible > 0));
+
+  const byGroup = {};
+  GROUPS.forEach(g => byGroup[g.key] = []);
+  schools.forEach(s => byGroup[groupOf(s)].push(s));
+  const order = (a, b) => a.district.localeCompare(b.district) || a.block.localeCompare(b.block) || a.school.localeCompare(b.school);
+  Object.values(byGroup).forEach(list => list.sort(order));
+
+  const names = [...new Set(schools.map(s => s.district))].sort((a, b) => a.localeCompare(b));
+  const districts = names.map(d => {
+    const list = schools.filter(s => s.district === d);
+    return { district:d, count:list.length, w:mean(list.map(s => s.w)), ws:mean(list.map(s => s.ws)) };
+  });
+
+  const avgW = mean(schools.map(s => s.w)), avgWs = mean(schools.map(s => s.ws));
+  return {
+    state, all, schools, unregistered, byGroup, districts, avgW, avgWs,
+    numW: Math.round(avgW * schools.length / 100),
+    numWs: Math.round(avgWs * schools.length / 100),
+    watchedOnce: schools.filter(s => s.watched > 0).length,
+    engaged: schools.filter(s => s.watched > 0 && s.sent > 0).length,
+    wsHigher: schools.filter(s => s.ws > s.w).length,
+    topDistricts: districts.filter(d => d.w >= 50 && d.ws >= 50).map(d => d.district)
+  };
+}
+
+function summaryPoints(a) {
+  const n = k => a.byGroup[k].length;
+  const k = c => c === 1 ? 'KGBV' : 'KGBVs';
+  const points = [
+    ['Overall engagement', `Out of ${a.schools.length} KGBVs, ${a.engaged} both watched at least one session and submitted at least one worksheet.`]
+  ];
+  if (n('all100')) points.push(['Best performing', `${n('all100')} ${k(n('all100'))} watched and submitted worksheets for every session: ${a.byGroup.all100.map(s => 'KGBV ' + s.school).join(', ')}.`]);
+  points.push(
+    ['Both 75% or more', `${n('high')} ${k(n('high'))} (not counting those at 100%).`],
+    ['Both 50% to below 75%', `${n('medium')} ${k(n('medium'))}.`],
+    ['Mix category', `${n('mix')} ${k(n('mix'))} with one measure at 75% or more and the other between 50% and below 75%.`],
+    ['Need motivation', `${n('motivate')} ${k(n('motivate'))} watched 50% or more of the sessions but submitted below 50% of the worksheets.`],
+    ['Need exploration', `${n('explore')} ${k(n('explore'))} watched below 50% of the sessions but submitted 50% or more of the worksheets.`],
+    ['Need additional support', `${n('low')} ${k(n('low'))} are below 50% in both, and ${n('zero')} ${k(n('zero'))} have 0% in both. These need regular follow-up.`],
+    ['Worksheets higher than viewing', `In ${a.wsHigher} ${k(a.wsHigher)}, the worksheet submission rate is higher than the session viewing rate.`]
+  );
+  if (a.topDistricts.length) points.push(['Top performing districts (50% or more in both)', a.topDistricts.join(', ') + '.']);
+  if (a.unregistered.length) points.push(['Unregistered schools', `${a.unregistered.length} not included in the averages: ${a.unregistered.map(s => s.school).join(', ')}.`]);
+  $('notes').value.split('\n').map(clean).filter(Boolean).forEach(t => points.push(['Observation', t]));
+  return points;
+}
+
+/* ---------- Excel report ---------- */
+const border = { top:{style:'thin'}, bottom:{style:'thin'}, left:{style:'thin'}, right:{style:'thin'} };
+const headStyle = { font:{bold:true}, fill:{fgColor:{rgb:'D9E2F3'}}, border, alignment:{horizontal:'center', vertical:'center', wrapText:true} };
+const cellStyle = { border };
+
+// writes rows (first row = headings) into a worksheet at column c0, row r0
+function put(ws, rows, rStart, cStart) {
+  rows.forEach((row, i) => row.forEach((v, j) => {
+    ws[XLSX.utils.encode_cell({ r:rStart + i, c:cStart + j })] =
+      { v, t: typeof v === 'number' ? 'n' : 's', s: i === 0 ? headStyle : cellStyle };
+  }));
+}
+function setRange(ws, lastRow, lastCol) {
+  ws['!ref'] = XLSX.utils.encode_range({ s:{r:0, c:0}, e:{r:Math.max(lastRow, 0), c:lastCol} });
+}
+function simpleSheet(rows, widths) {
+  const ws = {};
+  put(ws, rows, 0, 0);
+  setRange(ws, rows.length - 1, rows[0].length - 1);
+  ws['!cols'] = widths.map(wch => ({ wch }));
+  return ws;
+}
+
+function buildExcel() {
+  const a = analyse(), wb = XLSX.utils.book_new();
+  const add = (ws, name) => XLSX.utils.book_append_sheet(wb, ws, name);
+
+  add(simpleSheet([
+    ['Measure', 'Value'],
+    ['State', a.state],
+    ['Period', `${$('start').value} to ${$('end').value}`],
+    ['Number of sessions', Number($('sessions').value) || $('sessions').value],
+    ['KGBVs included', a.schools.length],
+    ['KGBVs that watched at least one session', a.watchedOnce],
+    ['Average attendance %', r2(a.avgW)],
+    ['Average worksheet submission %', r2(a.avgWs)],
+    ...GROUPS.map(g => [g.short, a.byGroup[g.key].length])
+  ], [48, 32]), 'Summary');
+
+  add(simpleSheet([
+    ['District', 'KGBVs', '% Session Watched', '% Worksheet Submitted'],
+    ...a.districts.map(d => [d.district, d.count, r2(d.w), r2(d.ws)])
+  ], [26, 10, 20, 22]), 'District');
+
+  // the 8 tables side by side
+  const data = {}, merges = [], cols = [];
+  let longest = 0;
+  GROUPS.forEach((g, i) => {
+    const c = i * 7;   // 6 columns + 1 gap
+    const list = a.byGroup[g.key];
+    data[XLSX.utils.encode_cell({ r:0, c })] = { v:`${g.title} (${list.length})`, t:'s', s:headStyle };
+    for (let x = 1; x < 6; x++) data[XLSX.utils.encode_cell({ r:0, c:c + x })] = { v:'', t:'s', s:headStyle };
+    merges.push({ s:{r:0, c}, e:{r:0, c:c + 5} });
+    put(data, [
+      ['Sl. No.', 'District', 'Block', 'School', '% Session Watched', '% Worksheet Submitted'],
+      ...list.map((s, n) => [n + 1, s.district, s.block, s.school, r2(s.w), r2(s.ws)])
+    ], 2, c);
+    cols.push({wch:8}, {wch:20}, {wch:20}, {wch:26}, {wch:12}, {wch:14}, {wch:3});
+    longest = Math.max(longest, list.length);
+  });
+  setRange(data, 2 + longest, GROUPS.length * 7 - 2);
+  data['!merges'] = merges;
+  data['!cols'] = cols;
+  data['!rows'] = [{hpt:34}, {hpt:6}, {hpt:30}];
+  add(data, 'Data');
+
+  const raw = [source.headers, ...a.all.map(s => source.headers.map((_, i) => s.row[i] ?? ''))];
+  add(simpleSheet(raw, source.headers.map((h, i) => i === 0 ? 28 : 16)), 'School-wise');
+
+  if (source.definitions.length) {
+    const ws = XLSX.utils.aoa_to_sheet(source.definitions);
+    ws['!cols'] = [{wch:38}, {wch:90}];
+    add(ws, 'Definitions');
+  }
+  return wb;
+}
+
+/* ---------- Word report ---------- */
+function buildWord() {
+  const d = window.docx, a = analyse(), children = [];
+  const para = (text, opts = {}) => new d.Paragraph({ spacing:{after:160}, alignment:d.AlignmentType.JUSTIFIED, ...opts, children:[new d.TextRun(text)] });
+  const heading = (text) => new d.Paragraph({ heading:d.HeadingLevel.HEADING_2, spacing:{before:240, after:120}, keepNext:true, children:[new d.TextRun(text)] });
+
+  function table(head, rows, widths) {
+    const cell = (v, i, bold) => new d.TableCell({
+      width:{ size:widths[i], type:d.WidthType.DXA },
+      margins:{ left:80, right:80, top:30, bottom:30 },
+      shading: bold ? { fill:'D9E2F3', type:d.ShadingType.CLEAR, color:'auto' } : undefined,
+      children:[new d.Paragraph({ children:[new d.TextRun({ text:String(v), bold, size:18 })] })]
+    });
+    return new d.Table({
+      width:{ size:widths.reduce((x, y) => x + y, 0), type:d.WidthType.DXA },
+      columnWidths:widths,
+      rows:[
+        new d.TableRow({ tableHeader:true, children:head.map((v, i) => cell(v, i, true)) }),
+        ...rows.map(r => new d.TableRow({ cantSplit:true, children:r.map((v, i) => cell(v, i, false)) }))
+      ]
+    });
+  }
+
+  children.push(new d.Paragraph({ heading:d.HeadingLevel.TITLE, alignment:d.AlignmentType.CENTER, spacing:{after:240},
+    children:[new d.TextRun(`Curiosity Programme: Half Yearly Overview (${$('year').value}) – ${a.state}`)] }));
+  $('intro').value.split(/\n\s*\n/).map(clean).filter(Boolean).forEach(t => children.push(para(t)));
+  children.push(para(`Between ${$('start').value} and ${$('end').value}, a total of ${$('sessions').value} sessions were conducted. ${a.watchedOnce} KGBVs watched at least one session during this period. The average attendance is ${r0(a.avgW)}%, meaning that on average about ${a.numW} KGBVs attended each session. The average worksheet submission is ${r0(a.avgWs)}%, meaning that on average about ${a.numWs} KGBVs submitted each worksheet. The detailed KGBV-wise data is presented in the tables below.`));
+
+  children.push(heading('Summary'));
+  summaryPoints(a).forEach(([label, text]) => children.push(new d.Paragraph({
+    bullet:{level:0}, spacing:{after:80},
+    children:[new d.TextRun({ text:label + ': ', bold:true }), new d.TextRun(text)]
+  })));
+
+  children.push(heading('Table 1 – Overall Participation Overview'));
+  children.push(table(['', 'Average attendance', 'Average worksheet submission'],
+    [['In %', r0(a.avgW), r0(a.avgWs)], ['In number', a.numW, a.numWs]], [2400, 3300, 3300]));
+
+  children.push(heading('Table 2 – District-wise Participation Overview'));
+  children.push(table(['Sl. No.', 'District', '% Session Watched', '% Worksheet Submitted'],
+    a.districts.map((x, i) => [i + 1, x.district, r0(x.w), r0(x.ws)]), [900, 3900, 2100, 2100]));
+
+  GROUPS.forEach((g, i) => {
+    const list = a.byGroup[g.key];
+    children.push(heading(`Table ${i + 3} – ${g.title} (${list.length})`));
+    children.push(list.length
+      ? table(['Sl. No.', 'District', 'Block', 'School', '% Watched', '% Worksheet'],
+          list.map((s, n) => [n + 1, s.district, s.block, s.school, r0(s.w), r0(s.ws)]), [700, 1900, 1900, 2500, 950, 1050])
+      : para('No KGBV in this group.'));
+  });
+
+  return new d.Document({
+    styles:{ default:{ document:{ run:{ font:'Calibri', size:22 } } } },
+    sections:[{
+      properties:{ page:{ size:{width:11906, height:16838}, margin:{top:1134, bottom:1134, left:1134, right:1134} } },
+      children
+    }]
+  });
+}
+
+/* ---------- screen ---------- */
+function fillDetails() {
+  const state = $('state').value;
+  const list = source.schools.filter(s => s.state === state);
+  $('intro').value =
+`The Curiosity Programme, implemented during the academic year ${$('year').value} across ${list.length} Kasturba Gandhi Balika Vidyalayas (KGBVs) in ${state}, aims to make the teaching and learning of Science and Mathematics more engaging, interactive and experiential.
+
+To monitor programme implementation and student engagement, a dedicated mobile application was introduced across all ${list.length} KGBVs. The application facilitates access to session links, monitoring of session participation, submission of worksheets, media submission and challenge question submission. The engagement data presented in this report has been compiled from the session-viewing records and worksheets submitted by individual KGBVs through the application. Each KGBV is provided with a unique link to access the sessions, which is shared through the application. Schools have the flexibility to attend sessions either live or view the recorded session within two days of its scheduled delivery. The worksheet for each session becomes available automatically at 6:30 PM on the day of the session. The attendance records and other activity-related data for the previous session are closed when the next session is initiated. This process ensures systematic and session-wise tracking of participation and worksheet submissions.`;
+  showPreview();
+}
+
+function showPreview() {
+  const a = analyse(), box = $('preview');
+  box.textContent = '';
+  const t = document.createElement('table');
+  [['Group', 'KGBVs'],
+   ...GROUPS.map(g => [g.short, a.byGroup[g.key].length]),
+   ['Total', a.schools.length]
+  ].forEach((row, i) => {
+    const tr = t.insertRow();
+    row.forEach((v, j) => {
+      const c = document.createElement(i ? 'td' : 'th');
+      c.textContent = v;
+      if (j) c.className = 'c';
+      tr.appendChild(c);
+    });
+  });
+  const p = document.createElement('p');
+  p.textContent = `Districts: ${a.districts.length} · Average attendance: ${r0(a.avgW)}% · Average worksheet submission: ${r0(a.avgWs)}%`
+    + (a.unregistered.length ? ` · Unregistered (not counted): ${a.unregistered.length}` : '');
+  box.append(p, t);
+}
+
+function load(buffer) {
+  source = parseWorkbook(buffer);
+  if (!source.schools.length) throw new Error('No schools found in this file.');
+  const states = [...new Set(source.schools.map(s => s.state))].sort();
+  $('state').innerHTML = '';
+  states.forEach(s => $('state').add(new Option(s, s)));
+  const start = toDate(definition('Start date')), end = toDate(definition('End date'));
+  const y = start ? (start.getMonth() >= 3 ? start.getFullYear() : start.getFullYear() - 1) : new Date().getFullYear();
+  $('year').value = `${y}–${String(y + 1).slice(-2)}`;
+  $('start').value = niceDate(start);
+  $('end').value = niceDate(end);
+  $('sessions').value = Math.max(...source.schools.map(s => s.range || s.eligible));
+  $('rest').classList.remove('hidden');
+  fillDetails();
+}
+
+const safeName = ext => `${$('state').value} Half Yearly Report ${$('year').value}.${ext}`.replace(/[\\/:*?"<>|]/g, '-');
+function message(id, text, cls) {
+  const p = document.createElement('p');
+  p.className = cls; p.textContent = text;
+  $(id).replaceChildren(p);
+}
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $('rest').classList.add('hidden');
+  try {
+    load(await f.arrayBuffer());
+    message('fileMsg', `Read ${source.schools.length} schools from the file.`, 'ok');
+  } catch (err) {
+    message('fileMsg', 'Could not read this file. ' + err.message, 'warn');
+  }
+};
+$('state').onchange = fillDetails;
+
+$('xlsxBtn').onclick = () => {
+  try {
+    XLSX.writeFile(buildExcel(), safeName('xlsx'));
+    message('dlMsg', 'Excel report downloaded.', 'ok');
+  } catch (err) { message('dlMsg', 'Could not make the Excel file. ' + err.message, 'warn'); }
+};
+$('docxBtn').onclick = async () => {
+  try {
+    const blob = await window.docx.Packer.toBlob(buildWord());
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = safeName('docx');
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    message('dlMsg', 'Word report downloaded.', 'ok');
+  } catch (err) { message('dlMsg', 'Could not make the Word file. ' + err.message, 'warn'); }
+};
+</script>
+</body>
+</html>
