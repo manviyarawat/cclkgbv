@@ -40,8 +40,8 @@ button.big{width:100%;padding:15px;font-size:18px}
       <li>Fill steps 1 to 6 from top to bottom. Your typing is saved automatically.</li>
       <li>Step 2: write rough notes → click <b>Copy request for Claude</b> → paste in a Claude chat → paste Claude's three sections into the boxes.</li>
       <li>Add images (snippets and poll charts) last – images are not auto-saved.</li>
-      <li>Click <b>Make my report</b>. A Word file downloads.</li>
-      <li>Upload it to Google Drive → double-click → <b>Open with Google Docs</b>.</li>
+      <li>Paste your Drive folder link, then click <b>Save report to Drive</b>. A small window saves the Word file there.</li>
+      <li>Open the folder → double-click the report → <b>Open with Google Docs</b>.</li>
       <li>For the next session, click <b>Start new report</b> at the bottom.</li>
     </ol>
   </div>
@@ -113,7 +113,9 @@ button.big{width:100%;padding:15px;font-size:18px}
 </div>
 
 <div class="card">
-  <button class="big" id="make">Make my report</button>
+  <label for="folder">Drive folder link (where to save the report)</label>
+  <input type="text" id="folder" placeholder="Paste the folder link here" style="width:100%;box-sizing:border-box;margin-bottom:10px">
+  <button class="big" id="make">Save report to Drive</button>
   <div id="msg"></div>
   <button class="red" id="clearAll">Start new report (clears everything)</button>
 </div>
@@ -249,6 +251,11 @@ $('make').onclick = async () => {
   const msg = $('msg');
   if (typeof docx === 'undefined') { msg.innerHTML = '<p class="warn">Page did not load fully. Check your internet and refresh the page.</p>'; return; }
   if (!$('sess').value || !$('sdate').value) { msg.innerHTML = '<p class="warn">Please fill at least the session name and date (step 1).</p>'; return; }
+  const folder = $('folder').value.trim();
+  if (!folder) { msg.innerHTML = '<p class="warn">Please paste the Drive folder link.</p>'; return; }
+  saver = window.open(SAVER_URL, 'driveSaver', 'width=520,height=480');
+  if (!saver) { msg.innerHTML = '<p class="warn">Please allow pop-ups for this page, then click again.</p>'; return; }
+  pending = {};
   msg.innerHTML = '<p class="note">Making your report…</p>';
   try {
     const { Document, Packer, Paragraph, TextRun, ImageRun, AlignmentType, LevelFormat, TabStopType, Tab, UnderlineType } = docx;
@@ -354,17 +361,39 @@ $('make').onclick = async () => {
     });
     const blob = await Packer.toBlob(doc);
     const name = ('Internal Report (' + ds.replace(/\//g, '-') + ') - ' + $('sess').value).replace(/[\\/:*?"<>|]/g, '') + '.docx';
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(blob); });
+    pending.report = { type: 'report', name, data, folder };
     const missing = [];
     if (![...document.querySelectorAll('.snipImg')].some(i => i.files[0])) missing.push('no snippet images');
     if (!qn) missing.push('no poll questions');
     if (!$('concept').value.trim()) missing.push('Concept clarity is empty');
-    msg.innerHTML = '<p class="ok">✔ Done! "' + name + '" has been downloaded. Upload it to Google Drive and open with Google Docs.</p>'
+    msg.innerHTML = '<p class="note" id="saveState">Saving to your Drive… keep the small window open.</p>'
+      + '<p class="note">Not saving? <a id="backup" style="text-decoration:underline;cursor:pointer">Download a copy instead</a></p>'
       + (missing.length ? '<p class="warn">Note: ' + missing.join(', ') + '.</p>' : '');
+    $('backup').href = URL.createObjectURL(blob);
+    $('backup').download = name;
   } catch (err) {
+    if (saver) saver.close();
     msg.innerHTML = '<p class="warn">Something went wrong while making the file: ' + (err && err.message ? err.message : err) + '. Please send me a screenshot of this message.</p>';
   }
 };
+
+const SAVER_URL = 'https://script.google.com/macros/s/AKfycbxqOrVXUSId5735FFtXzO8R5q04Ny6cvwItvkTnkoHMhFoFPfurRod-hDt3pcemjuLs/exec';
+let saver = null, pending = null;
+window.addEventListener('message', e => {
+  if (!pending || !saver || !e.source || e.source.top !== saver) return;
+  const d = e.data || {}, state = $('saveState');
+  if (d.type === 'saver-ready' && pending.report) e.source.postMessage(pending.report, e.origin);
+  if (d.type === 'saver-error' && state) { state.className = 'warn'; state.textContent = 'Not saved: ' + d.message; pending = null; }
+  if (d.type === 'saver-done' && state) {
+    state.className = 'ok';
+    state.textContent = '✔ Saved in folder "' + d.folder + '". ';
+    const link = document.createElement('a');
+    link.href = d.url; link.target = '_blank'; link.textContent = 'Open report';
+    state.appendChild(link);
+    pending = null;
+  }
+});
 
 loadAll();
 </script>
