@@ -37,6 +37,7 @@ button.light{background:#e8f0fe;color:#1a73e8}
   <input id="nameHi" placeholder="जैसे: ज्यामितीय कला II">
   <label for="nameEn">Session name in English</label>
   <input id="nameEn" placeholder="e.g. Geometric Art II">
+  <p id="trNote" style="font-size:13px">Type either name and the other fills in by itself (Google Translate). Please check it.</p>
   <label for="subject">Subject</label>
   <select id="subject">
     <option value="Science|विज्ञान">Science / विज्ञान</option>
@@ -160,6 +161,30 @@ $('copyPic').onclick = async () => {
     say('Picture copied. Paste it in the WhatsApp group with Ctrl+V, then copy the message and paste it as the caption.');
   } catch (e) { say('Could not copy. Attach the picture inside WhatsApp instead.'); }
 };
+
+let timer;
+const auto = {};
+function autoFill(from, to, sl, tl) {
+  $(from).addEventListener('input', () => {
+    auto[from] = false;
+    clearTimeout(timer);
+    if ($(to).value && !auto[to]) return;
+    const text = $(from).value.trim();
+    if (!text) { $(to).value = ''; update(); return; }
+    timer = setTimeout(async () => {
+      try {
+        const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=' + sl + '&tl=' + tl + '&q=' + encodeURIComponent(text));
+        const result = (await r.json())[0].map(p => p[0]).join('');
+        if ($(from).value.trim() !== text || ($(to).value && !auto[to])) return;
+        $(to).value = result;
+        auto[to] = true;
+        update();
+      } catch (e) { $('trNote').textContent = 'Could not translate. Please type the other name yourself.'; }
+    }, 700);
+  });
+}
+autoFill('nameEn', 'nameHi', 'en', 'hi');
+autoFill('nameHi', 'nameEn', 'hi', 'en');
 
 update();
 </script>
