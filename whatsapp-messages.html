@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp Message Maker</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f4f6fb;margin:0;padding:30px 16px}
+.card{max-width:720px;margin:0 auto 18px;background:#fff;border-radius:12px;padding:24px 28px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+h1{font-size:23px;margin:0 0 6px;color:#1a3c6e}
+h2{font-size:17px;margin:0 0 8px;color:#1a3c6e}
+p{color:#555;margin:6px 0}
+label{display:block;font-weight:bold;margin:14px 0 6px}
+input,select,textarea{width:100%;padding:10px;border:1px solid #ccc;border-radius:6px;font-size:15px;box-sizing:border-box;font-family:inherit}
+textarea{height:170px;line-height:1.5;resize:vertical}
+button{padding:11px 18px;font-size:15px;background:#1a73e8;color:#fff;border:0;border-radius:8px;cursor:pointer;margin:8px 8px 0 0}
+button:hover{background:#155ec4}
+button.light{background:#e8f0fe;color:#1a73e8}
+.ok{color:#137333;font-weight:bold}
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>WhatsApp Message Maker</h1>
+  <p>Enter the session once and get the Hindi and English messages, ready to copy.</p>
+</div>
+
+<div class="card">
+  <label for="type">Which message?</label>
+  <select id="type">
+    <option value="before">1. Two days before the session</option>
+    <option value="today">2. On the session day</option>
+    <option value="started">3. Session has started</option>
+  </select>
+  <label for="nameHi">Session name in Hindi</label>
+  <input id="nameHi" placeholder="जैसे: ज्यामितीय कला II">
+  <label for="nameEn">Session name in English</label>
+  <input id="nameEn" placeholder="e.g. Geometric Art II">
+  <label for="subject">Subject</label>
+  <select id="subject">
+    <option value="Science|विज्ञान">Science / विज्ञान</option>
+    <option value="Maths|गणित">Maths / गणित</option>
+  </select>
+  <label for="date">Session date</label>
+  <input type="date" id="date">
+  <label for="phones">Contact numbers (separate with commas; saved only in this browser)</label>
+  <input id="phones" placeholder="Number 1, Number 2, Number 3">
+</div>
+
+<div class="card">
+  <h2>Hindi message (7 groups)</h2>
+  <textarea id="hi" lang="hi"></textarea>
+  <button data-copy="hi">Copy</button><button class="light" data-wa="hi">Open in WhatsApp</button>
+</div>
+
+<div class="card">
+  <h2>English message (1 group)</h2>
+  <textarea id="en"></textarea>
+  <button data-copy="en">Copy</button><button class="light" data-wa="en">Open in WhatsApp</button>
+  <p class="ok" id="status"></p>
+</div>
+
+<p style="text-align:center;color:#5f6368;font-size:13px">Created by <b>Manviya Rawat</b> · <a href="index.html" style="color:#1a73e8">← All tools</a></p>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const TEMPLATES = {
+  hi: {
+    before: '*CCL Curiosity - Gentle Reminder*\n*{name} ({subject})* का सत्र {day} शाम 5:30 बजे है! सीखने के लिए सत्र में अवश्य जुड़ें। सभी जानकारी ऐप में उपलब्ध है। यदि आपको *किसी भी प्रकार की समस्या हो, तो कृपया {phones} पर संपर्क करें।*',
+    today: '*CCL Curiosity - Gentle Reminder*\n*{name} ({subject})* का सत्र आज शाम 5:30 बजे है! सीखने के लिए सत्र में अवश्य जुड़ें। सभी जानकारी ऐप में उपलब्ध है। यदि आपको *किसी भी प्रकार की समस्या हो, तो कृपया {phones} पर संपर्क करें।*',
+    started: '*CCL Curiosity - Session Started*\n*{name} ({subject})* का सत्र शुरू हो गया है! अभी जुड़ें। सभी जानकारी ऐप में उपलब्ध है। यदि आपको *किसी भी प्रकार की समस्या हो, तो कृपया {phones} पर संपर्क करें।*'
+  },
+  en: {
+    before: '*CCL Curiosity - Gentle Reminder*\nThe session on *{name} ({subject})* is on {day} at 5:30 PM! Do join the session to learn. All the information is available in the app. If you face *any kind of problem, please contact {phones}.*',
+    today: '*CCL Curiosity - Gentle Reminder*\nThe session on *{name} ({subject})* is today at 5:30 PM! Do join the session to learn. All the information is available in the app. If you face *any kind of problem, please contact {phones}.*',
+    started: '*CCL Curiosity - Session Started*\nThe session on *{name} ({subject})* has started! Join now. All the information is available in the app. If you face *any kind of problem, please contact {phones}.*'
+  }
+};
+
+function joinNumbers(list, word) {
+  if (list.length < 2) return list[0] || '';
+  return list.slice(0, -1).join(', ') + ' ' + word + ' ' + list[list.length - 1];
+}
+
+function build(lang) {
+  const [subjectEn, subjectHi] = $('subject').value.split('|');
+  const hindi = lang === 'hi';
+  const name = (hindi ? $('nameHi').value.trim() || $('nameEn').value.trim()
+                      : $('nameEn').value.trim() || $('nameHi').value.trim()) || (hindi ? '[सत्र का नाम]' : '[Session name]');
+  const date = $('date').value ? new Date($('date').value + 'T12:00:00') : null;
+  const day = date ? date.toLocaleDateString(hindi ? 'hi-IN' : 'en-GB', { weekday:'long' }) : (hindi ? '[दिन]' : '[Day]');
+  const list = $('phones').value.split(',').map(s => s.trim()).filter(Boolean);
+  const phones = joinNumbers(list, hindi ? 'या' : 'or') || (hindi ? '[फ़ोन नंबर]' : '[Phone numbers]');
+  const values = { name, subject: hindi ? subjectHi : subjectEn, day, phones };
+  return TEMPLATES[lang][$('type').value].replace(/\{(\w+)\}/g, (m, key) => values[key]);
+}
+
+function update() {
+  $('hi').value = build('hi');
+  $('en').value = build('en');
+  $('status').textContent = '';
+}
+
+try { $('phones').value = localStorage.getItem('waPhones') || ''; } catch (e) {}
+['type','nameHi','nameEn','subject','date','phones'].forEach(id => $(id).addEventListener('input', () => {
+  if (id === 'phones') { try { localStorage.setItem('waPhones', $('phones').value); } catch (e) {} }
+  update();
+}));
+
+document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+  const box = $(b.dataset.copy);
+  try { await navigator.clipboard.writeText(box.value); }
+  catch (e) { box.select(); document.execCommand('copy'); }
+  $('status').textContent = (b.dataset.copy === 'hi' ? 'Hindi' : 'English') + ' message copied.';
+});
+document.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => {
+  window.open('https://wa.me/?text=' + encodeURIComponent($(b.dataset.wa).value), '_blank');
+});
+
+update();
+</script>
+</body>
+</html>
