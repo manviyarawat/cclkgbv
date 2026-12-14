@@ -143,7 +143,7 @@ document.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => {
 const say = t => { $('picStatus').textContent = t; };
 
 /* ---------- sessions from the Master Sheet (via the "Session Sheet Reader" Google window) ---------- */
-const SHEET_READER = 'https://script.google.com/a/macros/alumni.iitgn.ac.in/s/AKfycbwJg9KiX7ULYxuGXnWGbCJlKA_D8qrWmJVl5Kvq4KUIYSc1Z8elM-DIHt_CbDMoRHHcvA/exec';
+const SHEET_READER = 'https://script.google.com/macros/s/AKfycbwJg9KiX7ULYxuGXnWGbCJlKA_D8qrWmJVl5Kvq4KUIYSc1Z8elM-DIHt_CbDMoRHHcvA/exec';
 let sheetSessions = [], sheetPic = null, reader = null;
 const currentPic = () => $('pic').files[0] || sheetPic;
 const sheetSay = t => { $('sheetStatus').textContent = t; };
