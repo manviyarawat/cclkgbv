@@ -152,8 +152,10 @@ async function loadModels() {
       .map(m => m.name.replace('models/', ''))
       .filter(n => /^gemini-/.test(n) && !/(image|tts|audio|embedding|live|vision|lite|thinking-exp)/i.test(n));
     if (!names.length) throw new Error('No Gemini models are available for this key.');
-    const rank = n => { const i = PREFERRED.indexOf(n); return i > -1 ? i : (/flash/.test(n) ? 50 : 60) + (/preview|exp/.test(n) ? 20 : 0); };
-    names.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a, 'en', { numeric: true }));
+    // newest Flash first, then newest Pro; stable names before preview / experimental ones
+    const ver = n => { const m = n.match(/^gemini-(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; };
+    const kind = n => (/flash/.test(n) ? 0 : /pro/.test(n) ? 1 : 2) + (/preview|exp|latest/.test(n) ? 3 : 0);
+    names.sort((a, b) => kind(a) - kind(b) || ver(b) - ver(a) || a.length - b.length || a.localeCompare(b));
     const saved = (() => { try { return localStorage.getItem('geminiModel') || ''; } catch (e) { return ''; } })();
     $('model').textContent = '';
     names.forEach(n => $('model').add(new Option(n, n)));
@@ -301,7 +303,7 @@ $('go').onclick = async () => {
   if (!getKey()) return say('status', 'Save the AI key first (step 0).', 'warn');
   if (!url) return say('status', 'Paste a valid YouTube link in step 1.', 'warn');
   const zoom = zoomText.slice(0, MAX_CHAT), ytc = $('ytChat').value.trim().slice(0, MAX_CHAT);
-  const models = [$('model').value].concat([...$('model').options].map(o => o.value)).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+  const models = [$('model').value].concat([...$('model').options].map(o => o.value)).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 5);
   $('go').disabled = true;
   const t0 = Date.now();
   const tick = setInterval(() => say('status', 'The AI is watching the session... ' + Math.round((Date.now() - t0) / 1000) + ' s (a 1-hour session can take 2 to 5 minutes; keep this page open)', 'note'), 1000);
@@ -314,10 +316,13 @@ $('go').onclick = async () => {
         report._meta = { model, url, name: $('sname').value.trim(), date: $('sdate').value, facilitator: $('fac').value.trim(), zoomLines: zoom ? lineCount(zoom) : 0, ytLines: ytc ? lineCount(ytc) : 0, when: new Date().toISOString() };
         showReport(report);
         say('status', '✔ Done in ' + Math.round((Date.now() - t0) / 1000) + ' s with ' + model + '.', 'ok');
+        if ($('model').value !== model) { $('model').value = model; try { localStorage.setItem('geminiModel', model); } catch (e) {} }
         lastErr = null;
         break;
       } catch (err) {
         lastErr = err;
+        // this model is retired / not offered to this key: try the next one
+        if (/no longer available|not found|not supported|is not available|deprecated|unsupported model/i.test(err.message || '') || err.status === 404) continue;
         if (err.status === 400 || err.status === 403 || err.status === 429) break;   // key / video / quota problem: another model will not help
       }
     }
