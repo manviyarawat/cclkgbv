@@ -234,6 +234,13 @@ CHAT ANALYSIS (only if chat text is given below; otherwise set "provided": false
 - For each chat: count student messages that are questions (why/how/what-if), predictions/guesses, answers to the facilitator, and other (greetings, "yes", school names, etc.)
 - The 5 most curious or thoughtful student messages, with chat time if available
 - Whether the facilitator responded to student questions from the chat, with video timestamps as examples
+- QUESTION TYPES: take every QUESTION asked by students in each chat (in any language) and put each one into exactly one type:
+  * prediction = guessing or asking what will happen (e.g. "what will happen if we bring two magnets close?")
+  * observation = about what they see or notice during the activity (e.g. "why are the filings making lines?", "is it moving?")
+  * reasoning = why or how something happens, cause and effect (e.g. "why does iron get pulled but not plastic?")
+  * conceptual = about the underlying idea, definition or general rule (e.g. "what is a magnetic field?", "does this work for all metals?")
+  * other = questions that are not about the science/maths (technical problems, worksheet, app, timing)
+  Count them per chat, and give 1 or 2 real example questions (copied from the chat) for each type.
 
 WRITE ${both ? 'the reasons, strengths, improvements and overall comment in English, and also give a Hindi version in the "_hi" fields' : 'everything in clear, simple English (Hindi only inside the quotes)'}.
 
@@ -251,6 +258,11 @@ Reply with ONLY a JSON object in exactly this shape:
     "zoom": {"questions": 0, "predictions": 0, "answers": 0, "other": 0},
     "youtube": {"questions": 0, "predictions": 0, "answers": 0, "other": 0},
     "top_messages": [{"source": "Zoom or YouTube", "time": "", "text": "", "why": ""}],
+    "question_types": {
+      "zoom": {"prediction": 0, "observation": 0, "reasoning": 0, "conceptual": 0, "other": 0},
+      "youtube": {"prediction": 0, "observation": 0, "reasoning": 0, "conceptual": 0, "other": 0},
+      "examples": {"prediction": [""], "observation": [""], "reasoning": [""], "conceptual": [""], "other": [""]}
+    },
     "facilitator_response": ""
   },
   "strengths": ["", "", ""], ${both ? '"strengths_hi": ["", "", ""], ' : ''}
@@ -339,6 +351,25 @@ $('go').onclick = async () => {
   }
 };
 
+/* ---------- question types from the chats ---------- */
+const QTYPES = [['prediction', 'Prediction'], ['observation', 'Observation'], ['reasoning', 'Reasoning'], ['conceptual', 'Conceptual'], ['other', 'Other']];
+function questionTypes(ca) {
+  const qt = ca && ca.question_types;
+  if (!qt) return null;
+  const n = v => Math.max(0, Math.round(Number(v) || 0));
+  const row = (label, x) => { const vals = QTYPES.map(([k]) => n(x && x[k])); return [label].concat(vals, [vals.reduce((a, b) => a + b, 0)]); };
+  const rows = [];
+  if (qt.zoom) rows.push(row('Zoom', qt.zoom));
+  if (qt.youtube) rows.push(row('YouTube', qt.youtube));
+  if (!rows.length) return null;
+  const total = ['Total'].concat(QTYPES.map((_, i) => rows.reduce((s, r) => s + r[i + 1], 0)));
+  total.push(total.slice(1).reduce((a, b) => a + b, 0));
+  rows.push(total);
+  const ex = qt.examples || {};
+  const examples = QTYPES.map(([k, label]) => [label, (Array.isArray(ex[k]) ? ex[k] : [ex[k]]).filter(x => x && String(x).trim()).slice(0, 2)]).filter(x => x[1].length);
+  return { head: ['Chat'].concat(QTYPES.map(q => q[1]), ['All questions']), rows, examples };
+}
+
 /* ---------- show the report on the page ---------- */
 const badge = s => '<span class="score s' + s + '">' + s + '/3</span>';
 function showReport(r) {
@@ -365,6 +396,13 @@ function showReport(r) {
     h += '<h3>Chat analysis</h3><table><tr><th>Chat</th><th class="c">Questions</th><th class="c">Predictions</th><th class="c">Answers</th><th class="c">Other</th></tr>';
     [['Zoom', ca.zoom], ['YouTube', ca.youtube]].forEach(([n, x]) => { if (x) h += '<tr><td>' + n + '</td><td class="c">' + (x.questions || 0) + '</td><td class="c">' + (x.predictions || 0) + '</td><td class="c">' + (x.answers || 0) + '</td><td class="c">' + (x.other || 0) + '</td></tr>'; });
     h += '</table>';
+    const qt = questionTypes(ca);
+    if (qt) {
+      h += '<h3>Types of questions asked by students</h3><table><tr>' + qt.head.map((x, i) => '<th' + (i ? ' class="c"' : '') + '>' + esc(x) + '</th>').join('') + '</tr>';
+      qt.rows.forEach(r => { const tot = r[0] === 'Total'; h += '<tr>' + r.map((x, i) => '<td' + (i ? ' class="c"' : '') + '>' + (tot ? '<b>' + esc(x) + '</b>' : esc(x)) + '</td>').join('') + '</tr>'; });
+      h += '</table>';
+      if (qt.examples.length) h += '<ul>' + qt.examples.map(([label, list]) => '<li><b>' + esc(label) + ':</b> ' + list.map(x => '&ldquo;' + esc(x) + '&rdquo;').join(' &middot; ') + '</li>').join('') + '</ul>';
+    }
     if ((ca.top_messages || []).length) h += '<b>Most curious student messages</b><ul>' + ca.top_messages.map(m => '<li>' + esc(m.source || '') + (m.time ? ' <span class="time">' + esc(m.time) + '</span>' : '') + ' &ldquo;' + esc(m.text || '') + '&rdquo;' + (m.why ? ' &ndash; ' + esc(m.why) : '') + '</li>').join('') + '</ul>';
     if (ca.facilitator_response) h += '<p><b>Did the facilitator respond to the chat?</b> ' + esc(ca.facilitator_response) + '</p>';
   }
@@ -423,6 +461,12 @@ $('dlWord').onclick = async () => {
       kids.push(H('Chat analysis'));
       const rows = [['Zoom', ca.zoom], ['YouTube', ca.youtube]].filter(x => x[1]).map(([n, x]) => [n, x.questions || 0, x.predictions || 0, x.answers || 0, x.other || 0]);
       if (rows.length) kids.push(table(['Chat', 'Questions', 'Predictions', 'Answers', 'Other'], rows, [2200, 1850, 1850, 1850, 1850]));
+      const qt = questionTypes(ca);
+      if (qt) {
+        kids.push(new d.Paragraph({ heading: d.HeadingLevel.HEADING_3, spacing: { before: 200, after: 80 }, keepNext: true, children: [T('Types of questions asked by students')] }));
+        kids.push(table(qt.head, qt.rows, [1500, 1300, 1350, 1300, 1350, 1100, 1700]));
+        qt.examples.forEach(([label, list]) => kids.push(B([T(label + ': ', { bold: true }), T(list.map(x => '\u201c' + x + '\u201d').join('  \u00b7  '))])));
+      }
       (ca.top_messages || []).forEach(x => kids.push(B([T((x.source || '') + (x.time ? ' ' + x.time : '') + ': ', { bold: true }), T('“' + (x.text || '') + '”'), T(x.why ? ' – ' + x.why : '')])));
       if (ca.facilitator_response) kids.push(P([T('Facilitator response to the chat: ', { bold: true }), T(ca.facilitator_response)]));
     }
