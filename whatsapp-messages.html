@@ -27,6 +27,17 @@ button.light{background:#e8f0fe;color:#1a73e8}
 </div>
 
 <div class="card">
+  <h2>Session from the sheet</h2>
+  <p>Load the sessions from the Master Sheet. The session name, subject, date and thumbnail picture fill in by themselves. A small Google window opens for a moment &ndash; keep it open until the list appears.</p>
+  <button id="loadSheet">Load sessions from sheet</button>
+  <p class="ok" id="sheetStatus"></p>
+  <div id="sheetPick" style="display:none">
+    <label for="sessionSel">Session</label>
+    <select id="sessionSel"></select>
+  </div>
+</div>
+
+<div class="card">
   <label for="type">Which message?</label>
   <select id="type">
     <option value="before">1. Two days before the session</option>
@@ -51,7 +62,7 @@ button.light{background:#e8f0fe;color:#1a73e8}
 
 <div class="card">
   <h2>Picture</h2>
-  <p>Choose the picture to send with the message. It stays on your device.</p>
+  <p>The picture comes from the Thumbnail column when you pick a session above. You can also choose a different picture here. It stays on your device.</p>
   <input type="file" id="pic" accept="image/*">
   <img id="preview" alt="Chosen picture" style="display:none;max-width:100%;max-height:260px;margin-top:10px;border-radius:8px">
   <button data-share="hi">Share picture + Hindi</button><button data-share="en">Share picture + English</button><button class="light" id="copyPic">Copy picture</button>
@@ -130,14 +141,79 @@ document.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => {
 });
 
 const say = t => { $('picStatus').textContent = t; };
+
+/* ---------- sessions from the Master Sheet (via the "Session Sheet Reader" Google window) ---------- */
+const SHEET_READER = 'https://script.google.com/a/macros/alumni.iitgn.ac.in/s/AKfycbwJg9KiX7ULYxuGXnWGbCJlKA_D8qrWmJVl5Kvq4KUIYSc1Z8elM-DIHt_CbDMoRHHcvA/exec';
+let sheetSessions = [], sheetPic = null, reader = null;
+const currentPic = () => $('pic').files[0] || sheetPic;
+const sheetSay = t => { $('sheetStatus').textContent = t; };
+const niceDay = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date';
+
+$('loadSheet').onclick = () => {
+  reader = window.open(SHEET_READER, 'sheetReader', 'width=480,height=360');
+  if (!reader) return sheetSay('Please allow pop-ups for this page, then click again.');
+  sheetSay('Reading the sheet... keep the small window open.');
+};
+
+window.addEventListener('message', e => {
+  if (!reader || !e.source || e.source.top !== reader) return;
+  const d = e.data || {};
+  if (d.type === 'sessions-error') { sheetSay('Could not read the sheet: ' + d.message); return; }
+  if (d.type !== 'sessions' || !Array.isArray(d.sessions)) return;
+  sheetSessions = d.sessions.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const today = new Date().toISOString().slice(0, 10);
+  const sel = $('sessionSel');
+  sel.textContent = '';
+  sheetSessions.forEach((s, i) => {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = niceDay(s.date) + ' – ' + s.name + (s.subject ? ' (' + s.subject + ')' : '') + (s.hasPicture ? '' : ' – no thumbnail');
+    sel.appendChild(o);
+  });
+  const next = sheetSessions.findIndex(s => s.date && s.date >= today);
+  sel.value = next > -1 ? next : 0;
+  $('sheetPick').style.display = 'block';
+  sheetSay('✔ ' + sheetSessions.length + ' sessions loaded. The next session is selected.');
+  try { reader.close(); } catch (err) {}
+  applySession();
+});
+
+$('sessionSel').onchange = () => applySession();
+
+function applySession() {
+  const s = sheetSessions[Number($('sessionSel').value)];
+  if (!s) return;
+  $('nameEn').value = s.name;
+  $('nameHi').value = '';
+  auto.nameHi = true;
+  $('nameEn').dispatchEvent(new Event('input'));
+  if (/math|गणित/i.test(s.subject)) $('subject').value = 'Maths|गणित';
+  else if (/science|विज्ञान/i.test(s.subject)) $('subject').value = 'Science|विज्ञान';
+  if (s.date) $('date').value = s.date;
+  $('pic').value = '';
+  if (s.picture) {
+    const bytes = Uint8Array.from(atob(s.picture.data), c => c.charCodeAt(0));
+    sheetPic = new File([bytes], 'thumbnail.' + ((s.picture.mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg')), { type: s.picture.mime });
+    $('preview').src = URL.createObjectURL(sheetPic);
+    $('preview').style.display = 'block';
+    say('Picture taken from the Thumbnail column.');
+  } else {
+    sheetPic = null;
+    $('preview').style.display = 'none';
+    say(s.hasPicture ? 'This session has a thumbnail, but only the pictures of the next sessions are loaded. Choose the picture by hand.'
+                     : 'No thumbnail in the sheet for this session. Choose the picture by hand.');
+  }
+  update();
+}
 $('pic').onchange = () => {
   const f = $('pic').files[0];
+  if (f) sheetPic = null;
   $('preview').style.display = f ? 'block' : 'none';
   if (f) $('preview').src = URL.createObjectURL(f);
   say('');
 };
 document.querySelectorAll('[data-share]').forEach(b => b.onclick = async () => {
-  const f = $('pic').files[0];
+  const f = currentPic();
   if (!f) return say('Choose a picture first.');
   const text = $(b.dataset.share).value;
   try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
@@ -148,7 +224,7 @@ document.querySelectorAll('[data-share]').forEach(b => b.onclick = async () => {
   } catch (e) { if (e.name !== 'AbortError') say('Sharing failed. Use Copy picture instead.'); }
 });
 $('copyPic').onclick = async () => {
-  if (!$('pic').files[0]) return say('Choose a picture first.');
+  if (!currentPic()) return say('Choose a picture first.');
   try {
     const img = $('preview');
     const png = img.decode().then(() => new Promise(done => {
